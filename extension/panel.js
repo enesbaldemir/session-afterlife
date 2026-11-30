@@ -442,20 +442,35 @@ function renderScope() {
     <div class="row"><input type="text" id="scope-input" placeholder="app.example.com or *.staging.example.com"><button data-act="add-scope-input">Add</button></div></details>`);
 }
 
-async function addScope(input) {
+// Firefox only allows permissions.request() straight from a user-action
+// handler, and loses that status as soon as the handler awaits a promise
+// (Chrome is lenient, which is why this worked there). So the request is
+// started synchronously here, with no await before it, and the rest runs
+// once it resolves. Call this from a non-async click handler.
+function addScope(input) {
   const r = normalizePattern(input);
   if (r.error) { showError(r.error); return; }
   const p = r.pattern;
   if (scope().includes(p)) return;
-  const granted = await chrome.permissions.request({ origins: patternToOrigins(p) });
-  if (!granted) { showError('Access to the site was not granted.'); return; }
-  const next = [...scope(), p];
-  await chrome.storage.local.set({ scope: next });
-  state.scope = next;
-  if (tab.url && hostInScope(hostOf(tab.url), next)) {
-    current = originOf(tab.url);
-    await send('seedPage', { url: tab.url });
-  } else render();
+  let request;
+  try {
+    request = chrome.permissions.request({ origins: patternToOrigins(p) });
+  } catch (e) {
+    showError(`Could not request access to the site: ${e.message}`);
+    return;
+  }
+  Promise.resolve(request)
+    .then(async (granted) => {
+      if (!granted) { showError('Access to the site was not granted.'); return; }
+      const next = [...scope(), p];
+      await chrome.storage.local.set({ scope: next });
+      state.scope = next;
+      if (tab.url && hostInScope(hostOf(tab.url), next)) {
+        current = originOf(tab.url);
+        await send('seedPage', { url: tab.url });
+      } else render();
+    })
+    .catch((e) => showError(`Could not add the site: ${e.message}`));
 }
 
 async function removeScope(p) {
@@ -482,6 +497,16 @@ function focusTamper(key) {
   if (input) { input.focus(); input.select(); }
 }
 
+// Requesting a host permission must happen in a synchronous user-gesture
+// handler on Firefox, so these two actions get their own non-async listener
+// that calls permissions.request() straight away, before anything can await.
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  if (b.dataset.act === 'add-scope') addScope(b.dataset.p);
+  else if (b.dataset.act === 'add-scope-input') addScope($('scope-input').value);
+});
+
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act]');
   if (!b) return;
@@ -489,8 +514,8 @@ document.addEventListener('click', async (e) => {
   const s = site();
   switch (act) {
     case 'mode': await send('setMode', { mode: b.dataset.mode }); break;
-    case 'add-scope': await addScope(b.dataset.p); break;
-    case 'add-scope-input': await addScope($('scope-input').value); break;
+    // 'add-scope' and 'add-scope-input' are handled by the synchronous listener
+    // below, because permissions.request() must run inside a user gesture on Firefox.
     case 'remove-scope': await removeScope(b.dataset.p); break;
     case 'forget': await send('forgetSite'); current = Object.keys(state.sites || {})[0] || ''; render(); break;
     case 'manual-ref': { const p = $('manual').value.trim(); if (p) await send('setReference', { url: p }); break; }

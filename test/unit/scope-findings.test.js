@@ -24,7 +24,7 @@ test('scope matching', () => {
   assert.ok(!hostMatches('example.com.evil.net', '*.example.com'));
   assert.ok(hostInScope('localhost', DEFAULT_SCOPE));
   assert.ok(!hostInScope('bank.example', DEFAULT_SCOPE));
-  assert.deepEqual(patternToOrigins('*.example.com'), ['*://*.example.com/*']);
+  assert.deepEqual(patternToOrigins('*.example.com'), ['http://*.example.com/*', 'https://*.example.com/*']);
   assert.deepEqual(suggestPatterns('app.staging.example.com'), ['app.staging.example.com', '*.staging.example.com']);
   assert.deepEqual(suggestPatterns('example.com'), ['example.com', '*.example.com']);
   assert.deepEqual(suggestPatterns('10.0.0.5'), ['10.0.0.5']);

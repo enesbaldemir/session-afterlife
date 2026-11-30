@@ -49,9 +49,13 @@ export function hostInScope(host, scope) {
   return (scope || []).some((p) => hostMatches(host, p));
 }
 
-// Chrome match patterns that grant access to a scope pattern.
+// Match patterns that grant access to a scope pattern. http and https are
+// listed explicitly rather than with a "*://" scheme wildcard: Firefox only
+// lets permissions.request() ask for an origin that each matches a pattern
+// declared in optional_host_permissions ("http://*/*", "https://*/*"), and it
+// does not treat "*://host/*" as covered by them. Chrome accepts either form.
 export function patternToOrigins(pattern) {
-  return [`*://${pattern}/*`];
+  return [`http://${pattern}/*`, `https://${pattern}/*`];
 }
 
 // Patterns a user is likely to want for a host: the host itself, and its
